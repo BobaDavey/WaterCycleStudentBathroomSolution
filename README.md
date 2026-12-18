@@ -37,6 +37,7 @@ The demo teacher owns these exact fresh-development classes (Eastern time, Monda
 | Activity tracking | Trip history, CSV exports, twelve-minute warnings, and Rule Offenders reports |
 | Return corrections | Audited **Mark as Still Out** actions that retain the original departure time and handle capacity safely |
 | Support | Teacher problem-report submission and developer-only ticket management |
+| Your breaks, Wrapped | A December-only, tap-through year-in-review story for students and a class Hall of Fame for teachers |
 
 ## Student Portal
 
@@ -140,6 +141,28 @@ Entries are derived from reliable trip timestamps and retain the original class/
 Open **Report Problems** and complete **Your Name**, **Email Address**, and **Describe the Problem**. Reliable account information is prefilled and editable. All fields are required, and the server validates the email and saves the authenticated teacher association and submission time.
 
 After the ticket is saved, **Report Submitted!** confirms success and the form clears. Failure preserves entered information for retry. Duplicate clicks and retries do not create duplicate tickets. Teachers have access to the reporting form and acknowledgment, without a ticket-history or developer-management page.
+
+## Your breaks, Wrapped (December only)
+
+Every December, students and teachers see a **Your breaks, Wrapped** banner. Tapping it opens a tap-through story (tap or swipe right/left, arrow keys, Escape or ✕ to close). Closing the story keeps the banner; the banner's ✕ hides it permanently for that calendar year (saved on the server across devices, with no way to reopen). It returns the next December.
+
+**One-time exception:** the 2026 Wrapped launched mid-December, so it also stays up through **January 2027** (showing 2026's numbers; a December dismissal still counts). From 2027 on, Wrapped is December only. The exception list is `WRAPPED_JANUARY_EXTENSIONS` in `src/lib/wrapped.ts`.
+
+| | Students | Teachers |
+| --- | --- | --- |
+| Slides | Intro → Restroom → Water → Combined → Summary | For each class: class totals, then **The Hall of Fame (Hallway Edition)** |
+| Shows | Their own total minutes and **Top %** for each category | Class restroom, water and combined minutes, and every approved student ranked by combined minutes |
+
+How the numbers work:
+
+- **Timeframe:** the calendar year (Jan 1–Dec 31) in each class's time zone. "December" is also decided by the server in each class's time zone, never the browser clock.
+- **What counts:** only completed (returned) trips. Each trip is capped at **30 minutes**, so a forgotten **I'm Back** cannot dominate the year.
+- **Who is compared:** only students currently **Approved** in that class. Approved students with no trips count as 0 minutes. Pending and deactivated enrollments are excluded.
+- **Top %:** more minutes ranks higher (this is the joke). Ties share the better rank. Top % = rank ÷ class size × 100, rounded up, minimum 1%. Zero minutes is always Top 100%.
+- **Multiple classes:** minutes are added up across classes, and the displayed Top % is the plain average of the student's per-class Top %, rounded up.
+- **Privacy:** the student API returns only that student's own totals and percentages. Teachers see rankings only for classes they own or co-teach.
+
+To test outside December in local development, set the `watercycle_wrapped_preview` cookie (or the `WATERCYCLE_WRAPPED_PREVIEW` environment variable) to an ISO time such as `2026-12-15T17:00:00Z`. The preview is ignored in production, on Vercel, and with managed databases. Copy lives in `src/lib/wrapped.ts`.
 
 ## Developer Portal
 

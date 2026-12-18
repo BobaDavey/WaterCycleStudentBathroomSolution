@@ -78,3 +78,14 @@ export interface ProblemReportsState { tickets: ProblemReport[]; nextCursor: str
 // POST/PATCH/DELETE /api/teacher/question-sets[/:id]?classroomId=id {name,description}; delete preserves questions.
 // PATCH /api/teacher/question-sets/:id/questions?classroomId=id {questionId,active}.
 // PATCH /api/teacher/classes/:id/active-sets {setIds:string[]}; class-specific, deduplicated eligibility.
+
+// "Your breaks, Wrapped" (December only). Students receive only their own totals.
+export interface WrappedStatValue { minutes: number; topPercent: number; }
+export interface StudentWrapped { available: true; year: number; restroom: WrappedStatValue; water: WrappedStatValue; combined: WrappedStatValue; }
+export interface TeacherWrappedStudent { rank: number; studentId: string; name: string; minutes: number; }
+export interface TeacherWrappedClass { classroomId: string; name: string; period: string | null; restroomMinutes: number; waterMinutes: number; combinedMinutes: number; ranking: TeacherWrappedStudent[]; }
+export interface TeacherWrapped { available: true; year: number; classes: TeacherWrappedClass[]; }
+export interface WrappedUnavailable { available: false; }
+// GET /api/student/wrapped -> StudentWrapped | WrappedUnavailable (December in an approved class's time zone, not dismissed)
+// GET /api/teacher/wrapped -> TeacherWrapped | WrappedUnavailable (own and co-taught active classes only)
+// POST /api/wrapped/dismiss {} -> {ok:true}; hides the banner for this user for this year (no reopen)
