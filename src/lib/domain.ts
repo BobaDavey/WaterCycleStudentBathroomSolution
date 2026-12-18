@@ -4,7 +4,7 @@ import type { Database, SQL } from './db';
 import { AppError, hashPassword, userFrom, usernameFor, verifyPassword } from './auth';
 import { allowedAdministrator, reservedAdministratorUsername } from './bootstrap-admin';
 import type { BreakPurpose, AdminState, AdminStudent, ClassDetail, Classroom, Question, Quiz, QuizResult, RosterStudent, StudentDetail, StudentState, StudentEnrollment, StudentWrapped, TeacherAccount, TeacherState, TeacherWrapped, User, Visit, WrappedUnavailable } from './contracts';
-import { classTotals, isWrappedSeason, rankStudents, studentWrappedStats, wrappedCalendar, type WrappedTrip } from './wrapped';
+import { classTotals, rankStudents, studentWrappedStats, wrappedSeasonYear, type WrappedTrip } from './wrapped';
 import { isClassInSession } from './class-schedule';
 import { DEFAULT_TIME_ZONE, effectiveTimeZone } from './time-zones';
 import { classroomScope, assertClassroomTeacher } from './classroom-access';
@@ -306,15 +306,15 @@ export class WaterCycle {
   });
  }
  // ── "Your breaks, Wrapped" (December only) ──────────────────────────────
- // December is decided per class time zone from the server clock (or a
+ // The season (December; January 2027 for 2026 only) is decided per class time zone from the server clock (or a
  // development-only preview instant chosen by the API layer, never the browser).
  private async wrappedSeason(connection:SQL,user:User,now:Date):Promise<{year:number;classes:Row[]}|null> {
   const {rows}=user.role==='student'
    ?await connection.query(`SELECT c.* FROM enrollments e JOIN classrooms c ON c.id=e.classroom_id WHERE e.student_id=$1 AND e.active=TRUE AND e.status='approved' AND c.archived=FALSE ORDER BY c.name,c.id`,[user.id])
    :await connection.query(`SELECT c.* FROM classrooms c WHERE ${classroomScope('c','$1')} AND c.archived=FALSE ORDER BY c.name,c.id`,[user.id]);
-  const classes=rows.filter(row=>isWrappedSeason(now,row.time_zone as string|null));
+  const classes=rows.filter(row=>wrappedSeasonYear(now,row.time_zone as string|null)!==null);
   if(!classes.length)return null;
-  return{year:wrappedCalendar(now,classes[0].time_zone as string|null).year,classes};
+  return{year:wrappedSeasonYear(now,classes[0].time_zone as string|null)!,classes};
  }
  private async wrappedTotals(classes:Row[],year:number) {
   const ids=classes.map(row=>String(row.id));

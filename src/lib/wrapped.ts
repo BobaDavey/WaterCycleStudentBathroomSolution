@@ -17,8 +17,21 @@ export function wrappedCalendar(now: Date, timeZone?: string | null): { year: nu
  const [year, month] = classDateKey(now, effectiveTimeZone(timeZone)).split('-').map(Number);
  return { year, month };
 }
+/**
+ * One-time exceptions: Wrapped for these years also stays up through the
+ * following January. 2026's launched mid-December, so it runs through January 2027.
+ * Every other year is December only.
+ */
+export const WRAPPED_JANUARY_EXTENSIONS: readonly number[] = [2026];
+/** The Wrapped year being shown at this instant in a class's time zone, or null when none is in season. */
+export function wrappedSeasonYear(now: Date, timeZone?: string | null): number | null {
+ const { year, month } = wrappedCalendar(now, timeZone);
+ if (month === 12) return year;
+ if (month === 1 && WRAPPED_JANUARY_EXTENSIONS.includes(year - 1)) return year - 1;
+ return null;
+}
 export function isWrappedSeason(now: Date, timeZone?: string | null): boolean {
- return wrappedCalendar(now, timeZone).month === 12;
+ return wrappedSeasonYear(now, timeZone) !== null;
 }
 
 /** Seconds of one trip after the 30-minute cap; malformed negative durations count as zero. */

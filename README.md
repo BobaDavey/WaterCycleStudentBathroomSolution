@@ -146,6 +146,8 @@ After the ticket is saved, **Report Submitted!** confirms success and the form c
 
 Every December, students and teachers see a **Your breaks, Wrapped** banner. Tapping it opens a tap-through story (tap or swipe right/left, arrow keys, Escape or ✕ to close). Closing the story keeps the banner; the banner's ✕ hides it permanently for that calendar year (saved on the server across devices, with no way to reopen). It returns the next December.
 
+**One-time exception:** the 2026 Wrapped launched mid-December, so it also stays up through **January 2027** (showing 2026's numbers; a December dismissal still counts). From 2027 on, Wrapped is December only. The exception list is `WRAPPED_JANUARY_EXTENSIONS` in `src/lib/wrapped.ts`.
+
 | | Students | Teachers |
 | --- | --- | --- |
 | Slides | Intro → Restroom → Water → Combined → Summary | For each class: class totals, then **The Hall of Fame (Hallway Edition)** |

@@ -5,7 +5,7 @@ import { createDatabase, type Database } from '../src/lib/db';
 import { AppError, hashPassword, userFrom } from '../src/lib/auth';
 import { WaterCycle } from '../src/lib/domain';
 import type { StudentWrapped, TeacherWrapped, User } from '../src/lib/contracts';
-import { WRAPPED_COPY, averageTopPercent, cappedTripSeconds, classTotals, isWrappedSeason, rankStudents, topPercent, wrappedCalendar, wrappedJoke, wrappedTier } from '../src/lib/wrapped';
+import { WRAPPED_COPY, averageTopPercent, cappedTripSeconds, classTotals, isWrappedSeason, rankStudents, topPercent, wrappedCalendar, wrappedJoke, wrappedSeasonYear, wrappedTier } from '../src/lib/wrapped';
 import { wrappedPreviewDate } from '../src/lib/wrapped-preview';
 
 test('each trip is capped at 30 minutes and malformed negative trips count as zero',()=>{
@@ -41,7 +41,7 @@ test('December and the calendar year follow each class time zone',()=>{
  const newYearsEveUtc=new Date('2027-01-01T03:00:00Z'); // 9 PM Dec 31 in Chicago, 7 PM in Los Angeles
  assert.equal(isWrappedSeason(newYearsEveUtc,'America/Chicago'),true);
  assert.equal(isWrappedSeason(newYearsEveUtc,'America/New_York'),true);
- assert.equal(isWrappedSeason(new Date('2027-01-01T06:00:00Z'),'America/New_York'),false);
+ assert.equal(isWrappedSeason(new Date('2028-01-01T06:00:00Z'),'America/New_York'),false);
  assert.equal(isWrappedSeason(new Date('2026-12-01T04:30:00Z'),'America/New_York'),false,'still Nov 30 in New York');
  assert.deepEqual(wrappedCalendar(new Date('2026-12-01T05:30:00Z'),'America/New_York'),{year:2026,month:12});
  const totals=classTotals([{id:'bio',timeZone:'America/Chicago'}],[{studentId:'s',classroomId:'bio'}],[
@@ -52,6 +52,17 @@ test('December and the calendar year follow each class time zone',()=>{
  ],2026);
  assert.deepEqual(totals.get('bio')?.get('s'),{restroom:0,water:15,combined:19});
  assert.equal(totals.get('bio')?.has('stranger'),false);
+});
+test('2026 Wrapped also runs through January 2027; every other year is December only',()=>{
+ assert.equal(wrappedSeasonYear(new Date('2026-12-15T18:00:00Z'),'America/Chicago'),2026);
+ assert.equal(wrappedSeasonYear(new Date('2027-01-01T06:30:00Z'),'America/Chicago'),2026,'Jan 1 2027 in Chicago');
+ assert.equal(wrappedSeasonYear(new Date('2027-01-31T23:00:00Z'),'America/Chicago'),2026,'Jan 31 2027 in Chicago');
+ assert.equal(wrappedSeasonYear(new Date('2027-02-01T06:30:00Z'),'America/Chicago'),null,'Feb 1 2027 in Chicago');
+ assert.equal(wrappedSeasonYear(new Date('2027-02-01T05:30:00Z'),'America/Chicago'),2026,'still Jan 31 in Chicago');
+ assert.equal(wrappedSeasonYear(new Date('2026-01-15T18:00:00Z'),'America/Chicago'),null,'January 2026 is not an exception');
+ assert.equal(wrappedSeasonYear(new Date('2027-12-15T18:00:00Z'),'America/Chicago'),2027);
+ assert.equal(wrappedSeasonYear(new Date('2028-01-15T18:00:00Z'),'America/Chicago'),null,'January 2028 is not an exception');
+ assert.equal(wrappedSeasonYear(new Date('2027-11-30T18:00:00Z'),'America/Chicago'),null);
 });
 test('teacher ranking sorts by minutes, ties share rank',()=>{
  assert.deepEqual(rankStudents([{studentId:'a',name:'Ava',minutes:10},{studentId:'b',name:'Ben',minutes:30},{studentId:'c',name:'Cy',minutes:30},{studentId:'d',name:'Dee',minutes:0}]).map(r=>[r.rank,r.name]),[[1,'Ben'],[1,'Cy'],[3,'Ava'],[4,'Dee']]);
@@ -142,10 +153,23 @@ describe('Your breaks, Wrapped with a database',{concurrency:false},()=>{
   const wrapped=await app.teacherWrapped(otherTeacher,december) as TeacherWrapped;
   assert.deepEqual(wrapped.classes.map(c=>c.name),['Chemistry']);
  });
+ it('shows the 2026 Wrapped through January 2027, then nothing until December 2027',async()=>{
+  const december2026=await app.studentWrapped(students.Ben,december) as StudentWrapped;
+  const january=await app.studentWrapped(students.Ben,new Date('2027-01-20T18:00:00Z')) as StudentWrapped;
+  assert.equal(january.year,2026);
+  assert.deepEqual(january,december2026,'January shows the same 2026 numbers');
+  assert.equal(((await app.teacherWrapped(teacher,new Date('2027-01-20T18:00:00Z'))) as TeacherWrapped).year,2026);
+  assert.deepEqual(await app.studentWrapped(students.Ben,new Date('2027-02-10T18:00:00Z')),{available:false});
+  assert.deepEqual(await app.studentWrapped(students.Ben,new Date('2028-01-20T18:00:00Z')),{available:false});
+  const december2027=await app.studentWrapped(students.Ben,new Date('2027-12-10T18:00:00Z')) as StudentWrapped;
+  assert.equal(december2027.year,2027);
+  assert.deepEqual(december2027.combined,{minutes:0,topPercent:100},'2027 counts only 2027 trips');
+ });
  it('dismissal is permanent for the year, per user, and returns next December',async()=>{
   await app.dismissWrapped(students.Ava,december);
   await app.dismissWrapped(students.Ava,december); // idempotent
   assert.deepEqual(await app.studentWrapped(students.Ava,december),{available:false});
+  assert.deepEqual(await app.studentWrapped(students.Ava,new Date('2027-01-20T18:00:00Z')),{available:false},'a December dismissal also hides it in January');
   assert.equal((await app.studentWrapped(students.Ben,december)).available,true,'other students are unaffected');
   assert.equal((await app.studentWrapped(students.Ava,new Date('2027-12-10T18:00:00Z'))).available,true);
   await app.dismissWrapped(teacher,december);
