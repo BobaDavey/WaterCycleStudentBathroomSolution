@@ -10,6 +10,7 @@ import { isSameOrigin, usesSecureCookie } from '@/lib/request-security';
 import { developmentDiagnostic } from '@/lib/development-diagnostics';
 import { logRequestFailure, requestReference, type RequestStage } from '@/lib/server-diagnostics';
 import {questionSetSchema,activeSetsSchema,setMembershipSchema} from '@/lib/question-sets';
+import { WRAPPED_PREVIEW_COOKIE, wrappedPreviewDate } from '@/lib/wrapped-preview';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 type Context = { params: Promise<{ path: string[] }> };
@@ -86,6 +87,12 @@ async function handle(request:NextRequest, context:Context) {
   if(route==='student/quiz/cancel'&&method==='POST'){await app.cancelQuiz(user,quizCancelSchema.parse(await json()).quizId);return ok();}
   if(route==='student/quiz/submit')throw new AppError(410,'This learning screen has changed. Refresh the page to answer one question at a time.');
   if(route==='student/tutorial'&&method==='POST'){await app.completeTutorial(user);return ok();}
+  if(['student/wrapped','teacher/wrapped','wrapped/dismiss'].includes(route)){
+   const preview=wrappedPreviewDate(process.env,db.localDevelopment,request.cookies.get(WRAPPED_PREVIEW_COOKIE)?.value);
+   if(route==='student/wrapped'&&method==='GET')return NextResponse.json(await app.studentWrapped(user,preview));
+   if(route==='teacher/wrapped'&&method==='GET')return NextResponse.json(await app.teacherWrapped(user,preview));
+   if(route==='wrapped/dismiss'&&method==='POST'){await json();await app.dismissWrapped(user,preview);return ok();}
+  }
   if(path.length===4&&path[0]==='student'&&path[1]==='visits'&&path[3]==='warning'&&method==='POST'){await app.acknowledgeWarning(user,path[2]);return ok();}
   if(['student/leave','student/return','student/cancel'].includes(route)&&method==='POST'){await app.studentAction(user,path[1] as 'leave'|'return'|'cancel');return ok();}
   if(route==='teacher/classes'&&method==='POST')return NextResponse.json({classroom:await app.createClass(user,classCreateSchema.parse(await json()))});

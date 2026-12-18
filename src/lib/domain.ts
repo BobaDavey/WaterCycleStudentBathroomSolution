@@ -3,7 +3,8 @@ import { z } from 'zod';
 import type { Database, SQL } from './db';
 import { AppError, hashPassword, userFrom, usernameFor, verifyPassword } from './auth';
 import { allowedAdministrator, reservedAdministratorUsername } from './bootstrap-admin';
-import type { BreakPurpose, AdminState, AdminStudent, ClassDetail, Classroom, Question, Quiz, QuizResult, RosterStudent, StudentDetail, StudentState, StudentEnrollment, TeacherAccount, TeacherState, User, Visit } from './contracts';
+import type { BreakPurpose, AdminState, AdminStudent, ClassDetail, Classroom, Question, Quiz, QuizResult, RosterStudent, StudentDetail, StudentState, StudentEnrollment, StudentWrapped, TeacherAccount, TeacherState, TeacherWrapped, User, Visit, WrappedUnavailable } from './contracts';
+import { classTotals, isWrappedSeason, rankStudents, studentWrappedStats, wrappedCalendar, type WrappedTrip } from './wrapped';
 import { isClassInSession } from './class-schedule';
 import { DEFAULT_TIME_ZONE, effectiveTimeZone } from './time-zones';
 import { classroomScope, assertClassroomTeacher } from './classroom-access';
@@ -303,6 +304,56 @@ export class WaterCycle {
    if(quiz.visit_id)throw new AppError(409,'This request already qualified. Cancel your waiting request or record your return instead.');
    await tx.query('UPDATE quizzes SET used=TRUE WHERE id=$1',[quizId]);
   });
+ }
+ // ── "Your breaks, Wrapped" (December only) ──────────────────────────────
+ // December is decided per class time zone from the server clock (or a
+ // development-only preview instant chosen by the API layer, never the browser).
+ private async wrappedSeason(connection:SQL,user:User,now:Date):Promise<{year:number;classes:Row[]}|null> {
+  const {rows}=user.role==='student'
+   ?await connection.query(`SELECT c.* FROM enrollments e JOIN classrooms c ON c.id=e.classroom_id WHERE e.student_id=$1 AND e.active=TRUE AND e.status='approved' AND c.archived=FALSE ORDER BY c.name,c.id`,[user.id])
+   :await connection.query(`SELECT c.* FROM classrooms c WHERE ${classroomScope('c','$1')} AND c.archived=FALSE ORDER BY c.name,c.id`,[user.id]);
+  const classes=rows.filter(row=>isWrappedSeason(now,row.time_zone as string|null));
+  if(!classes.length)return null;
+  return{year:wrappedCalendar(now,classes[0].time_zone as string|null).year,classes};
+ }
+ private async wrappedTotals(classes:Row[],year:number) {
+  const ids=classes.map(row=>String(row.id));
+  const {rows:members}=await this.db.query(`SELECT e.classroom_id,e.student_id,u.first_name,u.last_name FROM enrollments e JOIN users u ON u.id=e.student_id AND u.role='student' WHERE e.classroom_id=ANY($1::text[]) AND e.active=TRUE AND e.status='approved'`,[ids]);
+  // A broad UTC window; each trip's class time zone then decides its calendar year exactly.
+  const {rows:trips}=await this.db.query(`SELECT v.student_id,v.classroom_id,v.purpose,v.left_at,v.returned_at FROM visits v WHERE v.classroom_id=ANY($1::text[]) AND v.status='returned' AND v.left_at IS NOT NULL AND v.returned_at IS NOT NULL AND v.left_at>=$2 AND v.left_at<$3`,[ids,new Date(Date.UTC(year-1,11,30)).toISOString(),new Date(Date.UTC(year+1,0,3)).toISOString()]);
+  const totals=classTotals(classes.map(row=>({id:String(row.id),timeZone:row.time_zone as string|null})),members.map(row=>({studentId:String(row.student_id),classroomId:String(row.classroom_id)})),trips.map(row=>({studentId:String(row.student_id),classroomId:String(row.classroom_id),purpose:nullable(row.purpose),leftAt:row.left_at as string,returnedAt:row.returned_at as string}) satisfies WrappedTrip),year);
+  const names=new Map(members.map(row=>[String(row.student_id),`${row.first_name} ${row.last_name}`.trim()]));
+  return{totals,names};
+ }
+ private async wrappedDismissed(userId:string,year:number) {
+  return (await this.db.query('SELECT 1 FROM wrapped_dismissals WHERE user_id=$1 AND year=$2',[userId,year])).rows.length>0;
+ }
+ async studentWrapped(user:User,preview?:Date):Promise<StudentWrapped|WrappedUnavailable> {
+  await currentActor(this.db,user,'student',true);
+  const season=await this.wrappedSeason(this.db,user,preview??this.clock?.()??await serverClock(this.db));
+  if(!season||await this.wrappedDismissed(user.id,season.year))return{available:false};
+  const {totals}=await this.wrappedTotals(season.classes,season.year);
+  return{available:true,year:season.year,...studentWrappedStats(user.id,totals)};
+ }
+ async teacherWrapped(user:User,preview?:Date):Promise<TeacherWrapped|WrappedUnavailable> {
+  await currentActor(this.db,user,'teacher',true);
+  const season=await this.wrappedSeason(this.db,user,preview??this.clock?.()??await serverClock(this.db));
+  if(!season||await this.wrappedDismissed(user.id,season.year))return{available:false};
+  const {totals,names}=await this.wrappedTotals(season.classes,season.year);
+  return{available:true,year:season.year,classes:season.classes.map(row=>{
+   const students=[...(totals.get(String(row.id))??new Map()).entries()];
+   const sum=(key:'restroom'|'water'|'combined')=>students.reduce((total,[,value])=>total+value[key],0);
+   return{classroomId:String(row.id),name:String(row.name),period:nullable(row.period),restroomMinutes:sum('restroom'),waterMinutes:sum('water'),combinedMinutes:sum('combined'),
+    ranking:rankStudents(students.map(([studentId,value])=>({studentId,name:names.get(studentId)??'Student',minutes:value.combined})))};
+  })};
+ }
+ /** Permanent for this user and calendar year; there is intentionally no reopen. */
+ async dismissWrapped(user:User,preview?:Date) {
+  if(user.role!=='student'&&user.role!=='teacher')throw new AppError(403,'Wrapped is for students and teachers.');
+  await currentActor(this.db,user,user.role,true);
+  const season=await this.wrappedSeason(this.db,user,preview??this.clock?.()??await serverClock(this.db));
+  if(!season)throw new AppError(409,'Your breaks, Wrapped is only available in December.');
+  await this.db.query('INSERT INTO wrapped_dismissals(user_id,year) VALUES($1,$2) ON CONFLICT(user_id,year) DO NOTHING',[user.id,season.year]);
  }
  async completeTutorial(user:User) {
   await currentActor(this.db,user,'student');

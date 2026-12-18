@@ -233,6 +233,14 @@ ALTER TABLE classrooms DROP CONSTRAINT classrooms_capacity_check;
 ALTER TABLE classrooms ADD CONSTRAINT classrooms_capacity_check CHECK(capacity BETWEEN 1 AND 30);
 `;
 
+// "Your breaks, Wrapped": one permanent dismissal per user per calendar year.
+export const wrappedDismissalsMigration = `
+CREATE TABLE wrapped_dismissals (
+ user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, year INTEGER NOT NULL CHECK(year BETWEEN 2000 AND 9999),
+ dismissed_at TIMESTAMPTZ NOT NULL DEFAULT statement_timestamp(), PRIMARY KEY(user_id,year)
+);
+`;
+
 export const migrations = [
  {version:1,sql:multiTeacherMigration},
  {version:2,sql:studentBreakMigration},
@@ -251,6 +259,7 @@ CREATE TABLE watercycle_migration_runs (
  {version:6,sql:enrollmentScheduleMigration},
  {version:7,sql:teacherEnhancementsMigration},
  {version:8,sql:maxPassesMigration},
+ {version:9,sql:wrappedDismissalsMigration},
 ] as const;
 export const latestMigrationVersion = migrations.at(-1)!.version;
 /** Caller holds the PostgreSQL initialization lock and transaction. */
